@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Language of Love</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;600&family=JetBrains+Mono&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; overflow: hidden; color: #fff; font-family: Inter, system-ui, sans-serif; }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .hud { position: fixed; left: 22px; top: 20px; pointer-events: none; }
+  .lbl { font: 10px "JetBrains Mono", monospace; color: #7a7a86; margin-top: 10px; }
+  .big { font-weight: 600; font-size: 30px; line-height: 1.05; }
+  .mid { font-weight: 600; font-size: 19px; }
+  .big small, .mid small { font-size: 11px; font-weight: 400; color: #7a7a86; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: center; gap: 18px; padding: 0 22px; font: 12px "JetBrains Mono", monospace; color: #5d5d68; background: linear-gradient(transparent, rgba(0,0,0,.8)); }
+  .bar .line { position: absolute; left: 0; top: 0; height: 1.5px; width: 0; background: #e0244e; }
+  .chip { display: flex; align-items: center; gap: 6px; }
+  .chip i { width: 7px; height: 7px; border-radius: 50%; background: #34343d; }
+  .chip.on { color: #ddd; } .chip.on i { background: #e0244e; box-shadow: 0 0 8px #e0244e; }
+  .chip.stem.on i { background: #3ddc97; box-shadow: 0 0 8px #3ddc97; }
+  #timer { margin-left: auto; }
+  #quote { position: fixed; left: 0; right: 0; bottom: 70px; text-align: center; pointer-events: none; opacity: 0;
+           font: italic 500 clamp(17px, 2.4vw, 26px)/1.45 "Cormorant Garamond", Georgia, serif; color: #eadde4; text-shadow: 0 0 20px #000; }
+  .btns { position: fixed; right: 20px; top: 18px; display: flex; gap: 8px; }
+  .btns button { cursor: pointer; font: 12px "JetBrains Mono", monospace; color: #ccc; background: rgba(20,20,26,.75); border: 1px solid #2a2a33; border-radius: 6px; padding: 6px 12px; }
+  .btns button:hover { border-color: #e0244e; }
+  #hint { position: fixed; left: 0; right: 0; top: 22px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .8s;
+          font: 12px "JetBrains Mono", monospace; color: #9a9aa6; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div class="hud">
+  <div class="lbl">sentences</div>
+  <div class="big"><span id="cSent">0</span> <small>/ 22,186</small></div>
+  <div class="lbl">languages</div>
+  <div class="mid"><span id="cLang">0</span> <small>/ 117</small></div>
+</div>
+<div id="hint">drag to rotate · scroll / pinch to zoom into the words</div>
+<div id="quote">Love has no language,<br />yet every language knows how to express it.</div>
+<div class="btns"><button id="skip">skip ▸</button><button id="replay">↻ replay</button></div>
+<div class="bar">
+  <div class="line" id="line"></div>
+  <div class="chip"><i></i>bud</div>
+  <div class="chip stem"><i></i>stem</div>
+  <div class="chip"><i></i>bloom</div>
+  <div class="chip"><i></i>quote</div>
+  <div id="timer">00:00</div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+/* =====================================================================
+   languageData — 117 languages
+   ===================================================================== */
+const LANGS = [
+  ["English","I Love You"],["Hindi","मैं तुमसे प्यार करता हूँ"],["Bengali","আমি তোমাকে ভালোবাসি"],["Assamese","মই তোমাক ভাল পাওঁ"],
+  ["Spanish","Te amo"],["French","Je t'aime"],["German","Ich liebe dich"],["Italian","Ti amo"],["Portuguese","Eu te amo"],
+  ["Russian","Я тебя люблю"],["Japanese","愛してる"],["Korean","사랑해"],["Chinese (Mandarin)","我爱你"],["Cantonese","我愛你"],
+  ["Arabic","أحبك"],["Turkish","Seni seviyorum"],["Persian","دوستت دارم"],["Urdu","میں تم سے محبت کرتا ہوں"],
+  ["Punjabi","ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ"],["Gujarati","હું તને પ્રેમ કરું છું"],["Marathi","मी तुझ्यावर प्रेम करतो"],
+  ["Tamil","நான் உன்னை காதலிக்கிறேன்"],["Telugu","నేను నిన్ను ప్రేమిస్తున్నాను"],["Kannada","ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ"],
+  ["Malayalam","ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു"],["Odia","ମୁଁ ତୁମକୁ ଭଲ ପାଏ"],["Nepali","म तिमीलाई माया गर्छु"],["Sinhala","මම ඔයාට ආදරෙයි"],
+  ["Sanskrit","अहं त्वयि स्निह्यामि"],["Thai","ฉันรักคุณ"],["Vietnamese","Anh yêu em"],["Indonesian","Aku cinta kamu"],
+  ["Malay","Saya cintakan awak"],["Filipino","Mahal kita"],["Khmer","ខ្ញុំស្រលាញ់អ្នក"],["Lao","ຂ້ອຍຮັກເຈົ້າ"],["Burmese","ငါချစ်တယ်"],
+  ["Mongolian","Би чамд хайртай"],["Tibetan","ངས་ཁྱེད་རང་ལ་དགའ་པོ་ཡོད།"],["Greek","Σ' αγαπώ"],["Hebrew","אני אוהב אותך"],["Yiddish","איך האָב דיך ליב"],
+  ["Amharic","እወድሃለሁ"],["Swahili","Nakupenda"],["Yoruba","Mo nifẹ rẹ"],["Igbo","A hụrụ m gị n'anya"],["Hausa","Ina son ka"],
+  ["Zulu","Ngiyakuthanda"],["Xhosa","Ndiyakuthanda"],["Afrikaans","Ek het jou lief"],["Somali","Waan ku jeclahay"],["Malagasy","Tiako ianao"],
+  ["Kinyarwanda","Ndagukunda"],["Shona","Ndinokuda"],["Sesotho","Kea u rata"],["Twi","Me dɔ wo"],["Wolof","Dama la nob"],
+  ["Lingala","Nalingi yo"],["Oromo","Sin jaalladha"],["Dutch","Ik hou van jou"],["Swedish","Jag älskar dig"],["Norwegian","Jeg elsker deg"],
+  ["Danish","Jeg elsker dig"],["Finnish","Minä rakastan sinua"],["Icelandic","Ég elska þig"],["Faroese","Eg elski teg"],["Estonian","Ma armastan sind"],
+  ["Latvian","Es tevi mīlu"],["Lithuanian","Aš tave myliu"],["Polish","Kocham cię"],["Czech","Miluji tě"],["Slovak","Ľúbim ťa"],
+  ["Hungarian","Szeretlek"],["Romanian","Te iubesc"],["Bulgarian","Обичам те"],["Serbian","Волим те"],["Croatian","Volim te"],
+  ["Bosnian","Volim te"],["Slovenian","Ljubim te"],["Macedonian","Те сакам"],["Albanian","Të dua"],["Ukrainian","Я тебе кохаю"],
+  ["Belarusian","Я цябе кахаю"],["Georgian","მიყვარხარ"],["Armenian","Ես քեզ սիրում եմ"],["Azerbaijani","Mən səni sevirəm"],
+  ["Kazakh","Мен сені жақсы көремін"],["Uzbek","Men seni sevaman"],["Kyrgyz","Мен сени сүйөм"],["Turkmen","Men seni söýýärin"],
+  ["Tajik","Ман туро дӯст медорам"],["Pashto","زه تا سره مینه لرم"],["Kurdish (Kurmanji)","Ez ji te hez dikim"],
+  ["Irish","Is breá liom thú"],["Scottish Gaelic","Tha gaol agam ort"],["Welsh","Rwy'n dy garu di"],["Breton","Da garout a ran"],
+  ["Basque","Maite zaitut"],["Catalan","T'estimo"],["Galician","Ámote"],["Esperanto","Mi amas vin"],["Latin","Te amo"],
+  ["Luxembourgish","Ech hunn dech gär"],["Maltese","Inħobbok"],["Corsican","Ti tengu caru"],["Frisian","Ik hâld fan dy"],
+  ["Javanese","Aku tresna marang kowe"],["Sundanese","Abdi bogoh ka anjeun"],["Cebuano","Gihigugma tika"],
+  ["Hawaiian","Aloha wau iā ʻoe"],["Maori","Aroha ahau ki a koe"],["Samoan","Ou te alofa ia te oe"],["Tongan","ʻOku ou ʻofa atu"],
+  ["Fijian","Au domoni iko"],["Haitian Creole","Mwen renmen ou"],["Quechua","Munakuyki"],["Guarani","Rohayhu"]
+];
+const TOTAL = 22186;
+const PHRASES = LANGS.map(l => l[1]);
+const SERIF = `"Cormorant Garamond", "Noto Serif", "Nirmala UI", "Segoe UI", Georgia, serif`;
+await document.fonts.ready.catch(() => {});
+
+
+
+/* =====================================================================
+   wordTextures
+   (1) "skins": rows of phrases printed edge to edge — wrapped on petals,
+       stem and leaves. Large textures so words stay sharp when zoomed in.
+   (2) an atlas of single phrases for the words that fly in.
+   ===================================================================== */
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("gl"), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const MAX_TEX = Math.min(4096, renderer.capabilities.maxTextureSize);
+const ANISO = renderer.capabilities.getMaxAnisotropy();
+
+function makeSkin(size, fontPx, rowH, weight = 600) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.textBaseline = "middle";
+  for (let y = rowH / 2; y < size; y += rowH) {
+    const fp = fontPx * (0.85 + Math.random() * 0.3);
+    g.font = `${weight} ${fp}px ${SERIF}`;
+    let x = -Math.random() * fontPx * 6;
+    while (x < size) {
+      const s = PHRASES[(Math.random() * PHRASES.length) | 0];
+      g.globalAlpha = 0.7 + Math.random() * 0.3;
+      g.fillText(s, x, y);
+      x += g.measureText(s).width + fp * 0.8;
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = ANISO;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+const S = MAX_TEX / 4096;
+const petalSkin = makeSkin(MAX_TEX, 46 * S, 60 * S);
+const stemSkin = makeSkin(MAX_TEX / 2, 52 * S, 70 * S);
+
+const CELL_W = 1024, CELL_H = 64, COLS = 2;
+const atlas = document.createElement("canvas");
+atlas.width = CELL_W * COLS; atlas.height = 2 ** Math.ceil(Math.log2(Math.ceil(PHRASES.length / COLS) * CELL_H));
+const actx = atlas.getContext("2d");
+actx.fillStyle = "#fff"; actx.textBaseline = "middle"; actx.font = `600 44px ${SERIF}`;
+const glyph = PHRASES.map((text, i) => {
+  const x0 = (i % COLS) * CELL_W, y0 = Math.floor(i / COLS) * CELL_H;
+  const w = actx.measureText(text).width, sx = Math.min(1, (CELL_W - 16) / w);
+  actx.save(); actx.translate(x0 + 8, y0 + CELL_H / 2); actx.scale(sx, 1); actx.fillText(text, 0, 0); actx.restore();
+  return { uv: [x0 / atlas.width, y0 / atlas.height, (w * sx + 16) / atlas.width, CELL_H / atlas.height] };
+});
+const atlasTex = new THREE.CanvasTexture(atlas); atlasTex.flipY = false;
+
+/* =====================================================================
+   scene
+   ===================================================================== */
+const canvas = renderer.domElement;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.003, 100);
+const flower = new THREE.Group(); scene.add(flower);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.25, 0.35, 0.85);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+const controls = new OrbitControls(camera, canvas);
+controls.enabled = false;
+controls.enableDamping = true;
+controls.minDistance = 0.06;
+controls.maxDistance = 12;
+controls.zoomSpeed = 1.2;
+controls.zoomToCursor = true;          // zoom into whatever word is under the mouse / fingers
+controls.autoRotateSpeed = 0.6;
+controls.addEventListener("start", () => controls.autoRotate = false);
+
+{ // stars
+  const n = 900, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const r = 8 + Math.random() * 12, a = Math.random() * Math.PI * 2, b = Math.acos(2 * Math.random() - 1);
+    p.set([r * Math.sin(b) * Math.cos(a), r * Math.cos(b), r * Math.sin(b) * Math.sin(a)], i * 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.04, transparent: true, opacity: 0.6 })));
+}
+
+const TAU = Math.PI * 2;
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const ease = x => x * x * (3 - 2 * x);
+const smooth = (a, b, x) => ease(clamp01((x - a) / (b - a)));
+
+/* =====================================================================
+   petalCoordinates — a rose: tight spiral of inner petals that stay
+   cupped, outer petals that open wide with rolled-back rims.
+   open: 0 = bud, 1 = full bloom
+   ===================================================================== */
+const LAYERS = [3, 3, 4, 4, 5, 5, 6, 7, 8, 9];   // petals per ring, inner → outer
+const NL = LAYERS.length;
+function petalPoint(L, n, k, u, v, open, out, o) {
+  const t = L / (NL - 1);
+  const lo = open * (0.15 + 0.85 * t * t);                     // inner rings barely open → rose centre
+  const wf = Math.pow(Math.sin(Math.PI * (0.1 + 0.62 * v)), 0.55);   // broad petal, widest near the top
+  v *= 1 - 0.16 * u * u;                                            // rounded top edge
+  const phi = k * TAU / n + L * 2.4 + u * (Math.PI / n) * (1.55 - 0.25 * t) * wf;        // golden-angle spiral
+  const len = lerp(0.36 + 0.8 * t, 0.5 + 0.8 * t, open);
+  const a0 = lerp(0.04 + 0.34 * t, 0.06 + 0.7 * t, lo);
+  const curl = lerp(-0.2 - 0.8 * t, 0.1 + 0.75 * t, lo);
+  let am = a0 + curl * v * v / 3;
+  am += lo * (0.2 + 0.4 * t) * smooth(0.7, 1.0, v) * 0.5;       // rim rolls back
+  let r = len * v * Math.sin(am) + 0.008 + 0.025 * t;
+  let y = len * v * Math.cos(am) - 0.03 * t;
+  const edge = u * u;
+  r += len * edge * v * (0.05 + 0.12 * lo) ;                    // cupped petal, edges flare out
+  y += len * edge * v * 0.05 - len * edge * smooth(0.6, 1, v) * 0.08 * lo;   // rolled edges dip
+  r *= 1 + 0.035 * Math.sin(u * 7 + k * 3 + L) * v;              // natural wobble
+  out[o] = r * Math.cos(phi); out[o + 1] = y; out[o + 2] = r * Math.sin(phi);
+}
+
+/* =====================================================================
+   wordShaders
+   ===================================================================== */
+const skinVert = /* glsl */`
+  attribute vec4 aRep;
+  varying vec2 vUv; varying vec2 vLocal; varying vec3 vN; varying vec3 vView;
+  void main() {
+    vLocal = uv;
+    vUv = uv * aRep.xy + aRep.zw;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vN = normalize(normalMatrix * normal);
+    vView = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const lighting = /* glsl */`
+  vec3 nrm = normalize(vN); if (!gl_FrontFacing) nrm = -nrm;
+  vec3 vd = normalize(vView);
+  float diff = 0.45 + 0.55 * max(dot(nrm, normalize(vec3(0.4, 0.8, 0.6))), 0.0);
+  float fres = pow(1.0 - abs(dot(nrm, vd)), 2.0);
+`;
+const petalFrag = /* glsl */`
+  uniform sampler2D uTex; uniform float uOpacity;
+  varying vec2 vUv; varying vec2 vLocal; varying vec3 vN; varying vec3 vView;
+  void main() {
+    ${lighting}
+    float txt = texture2D(uTex, gl_FrontFacing ? vUv : vec2(-vUv.x, vUv.y)).a;
+    // deep crimson at the base → rose red → lighter rim
+    // (linear colour values — the output pass converts to sRGB)
+    vec3 base = mix(vec3(0.03, 0.0, 0.002), vec3(0.36, 0.0, 0.008), smoothstep(0.0, 0.55, vLocal.y));
+    base = mix(base, vec3(0.55, 0.008, 0.025), smoothstep(0.7, 1.0, vLocal.y));
+    float rim = 1.0 - smoothstep(0.0, 0.08, 1.0 - abs(vLocal.x * 2.0 - 1.0)) * smoothstep(0.0, 0.05, 1.0 - vLocal.y);
+    vec3 col = base * diff + fres * vec3(0.12, 0.004, 0.01) + rim * vec3(0.16, 0.006, 0.015);
+    col = mix(col, vec3(1.0, 0.32, 0.34) * (0.45 + 0.55 * diff), txt * 0.8);   // the words
+    gl_FragColor = vec4(col, (0.82 + 0.18 * txt) * uOpacity);
+  }`;
+const greenFrag = /* glsl */`
+  uniform sampler2D uTex; uniform float uOpacity; uniform float uGrow; uniform float uVein;
+  varying vec2 vUv; varying vec2 vLocal; varying vec3 vN; varying vec3 vView;
+  void main() {
+    if (vLocal.x > uGrow) discard;
+    ${lighting}
+    float txt = texture2D(uTex, gl_FrontFacing ? vUv : vec2(-vUv.x, vUv.y)).a;
+    float vein = uVein * (1.0 - smoothstep(0.0, 0.04, abs(vLocal.y - 0.5)));
+    vec3 col = vec3(0.03, 0.22, 0.10) * diff + fres * vec3(0.05, 0.25, 0.14) + vein * vec3(0.2, 0.5, 0.3);
+    col = mix(col, vec3(0.55, 1.0, 0.75) * (0.6 + 0.4 * diff), txt * 0.9);
+    gl_FragColor = vec4(col, (0.75 + 0.25 * txt) * uOpacity);
+  }`;
+const spriteVert = /* glsl */`
+  attribute vec3 aStart; attribute vec3 aEnd; attribute vec4 aUV; attribute vec3 aCol; attribute vec3 aT; // delay, dur, size
+  uniform float uTime; varying vec2 vUv; varying vec3 vCol; varying float vA;
+  void main() {
+    float f = clamp((uTime - aT.x) / aT.y, 0.0, 1.0);
+    float e = 1.0 - pow(1.0 - f, 3.0);
+    vec3 p = mix(aStart, aEnd, e);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    float aspect = aUV.z / aUV.w * 0.5;
+    mv.xy += position.xy * vec2(aT.z * aspect * 2.0 * (1.0 + 0.6 * (1.0 - e)), aT.z);
+    vUv = vec2(aUV.x + uv.x * aUV.z, aUV.y + (1.0 - uv.y) * aUV.w);
+    vCol = aCol;
+    vA = step(0.0001, f) * (1.0 - smoothstep(0.75, 1.0, f));
+    gl_Position = projectionMatrix * mv;
+  }`;
+const spriteFrag = /* glsl */`
+  uniform sampler2D uTex; varying vec2 vUv; varying vec3 vCol; varying float vA;
+  void main() { float a = texture2D(uTex, vUv).a * vA * 0.9; if (a < 0.01) discard; gl_FragColor = vec4(vCol, a); }`;
+
+function setRep(geo, rx, ry, ox = Math.random(), oy = Math.random()) {
+  const rep = new Float32Array(geo.attributes.position.count * 4);
+  for (let i = 0; i < rep.length; i += 4) rep.set([rx, ry, ox, oy], i);
+  geo.setAttribute("aRep", new THREE.BufferAttribute(rep, 4));
+}
+
+/* ---------- petals ---------- */
+const petalMat = new THREE.ShaderMaterial({
+  uniforms: { uTex: { value: petalSkin }, uOpacity: { value: 0 } },
+  vertexShader: skinVert, fragmentShader: petalFrag,
+  transparent: true, depthWrite: true, side: THREE.DoubleSide,
+});
+const SU = 20, SV = 26;
+const petals = [];
+LAYERS.forEach((n, L) => {
+  for (let k = 0; k < n; k++) {
+    const geo = new THREE.PlaneGeometry(1, 1, SU, SV);
+    const len = 0.38 + 0.92 * L / (NL - 1);
+    setRep(geo, 0.7 + len * 1.3, 0.6 + len * 1.6);
+    const m = new THREE.Mesh(geo, petalMat);
+    m.frustumCulled = false;
+    flower.add(m);
+    petals.push({ L, n, k, geo, uv: geo.attributes.uv.array });
+  }
+});
+let lastOpen = -1;
+function updatePetals(open) {
+  if (Math.abs(open - lastOpen) < 1e-4) return;
+  lastOpen = open;
+  for (const p of petals) {
+    const pos = p.geo.attributes.position.array, uv = p.uv;
+    for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) petalPoint(p.L, p.n, p.k, uv[j] * 2 - 1, uv[j + 1], open, pos, i);
+    p.geo.attributes.position.needsUpdate = true;
+    p.geo.computeVertexNormals();
+  }
+}
+
+/* ---------- stem ---------- */
+const STEM_TOP = 0.02, STEM_BOT = -3.8;
+const stemX = y => 0.1 * Math.sin((y + 0.3) * 0.9);
+const stemZ = y => 0.05 * Math.sin((y + 1.0) * 1.3);
+const stemCurve = new THREE.CatmullRomCurve3(Array.from({ length: 14 }, (_, i) => {
+  const y = lerp(STEM_BOT, STEM_TOP, i / 13); return new THREE.Vector3(stemX(y), y, stemZ(y));
+}));
+function greenMat(vein = 0) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTex: { value: stemSkin }, uOpacity: { value: 1 }, uGrow: { value: 0 }, uVein: { value: vein } },
+    vertexShader: skinVert, fragmentShader: greenFrag,
+    transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  });
+}
+const stemGeo = new THREE.TubeGeometry(stemCurve, 260, 0.05, 32, false);
+setRep(stemGeo, 1.7, 0.14, 0, 0);
+const stemMat = greenMat();
+flower.add(new THREE.Mesh(stemGeo, stemMat));
+
+/* ---------- leaves: rose leaflets along the stem + sepals under the flower ---------- */
+// y: where it joins the stem, psi: direction, len, width, lift: how it arches, sepal: thin & drooping
+const LEAF_DEFS = [
+  { y: -0.95, psi: 0.3,  len: 0.55, w: 0.42, lift: 0.5,  at: 0.55 },
+  { y: -1.25, psi: 3.6,  len: 0.6,  w: 0.42, lift: 0.45, at: 0.6 },
+  { y: -1.6,  psi: 1.9,  len: 0.7,  w: 0.45, lift: 0.5,  at: 0.65 },
+  { y: -1.95, psi: 5.2,  len: 0.75, w: 0.44, lift: 0.4,  at: 0.72 },
+  { y: -2.35, psi: 0.9,  len: 0.8,  w: 0.45, lift: 0.45, at: 0.78 },
+  { y: -2.7,  psi: 3.9,  len: 0.7,  w: 0.42, lift: 0.35, at: 0.84 },
+  { y: -3.1,  psi: 2.4,  len: 0.6,  w: 0.4,  lift: 0.4,  at: 0.9 },
+];
+for (let k = 0; k < 5; k++) LEAF_DEFS.push({ y: -0.02, psi: k * TAU / 5 + 0.3, len: 0.34, w: 0.16, lift: -0.55, sepal: true, at: 0 });
+
+const leafMat = greenMat(1);
+const leafMeshes = [];
+const LEAFLETS = [];
+for (const lf of LEAF_DEFS) {
+  if (lf.sepal) { LEAFLETS.push(lf); continue; }
+  LEAFLETS.push({ ...lf, w: 0.55 });                                                    // end leaflet
+  LEAFLETS.push({ ...lf, psi: lf.psi + 0.6, len: lf.len * 0.68, w: 0.55, lift: lf.lift + 0.15 });   // side leaflets
+  LEAFLETS.push({ ...lf, psi: lf.psi - 0.6, len: lf.len * 0.68, w: 0.55, lift: lf.lift + 0.15 });
+}
+for (const lf of LEAFLETS) {
+  const geo = new THREE.PlaneGeometry(1, 1, 18, 30);
+  const pos = geo.attributes.position.array, uv = geo.attributes.uv.array;
+  const dx = Math.cos(lf.psi), dz = Math.sin(lf.psi);
+  const bx = stemX(lf.y), bz = stemZ(lf.y);
+  for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) {
+    const u = uv[j] * 2 - 1, v = uv[j + 1];
+    const along = v * lf.len * (lf.sepal ? 1 : 1.2);
+    let half = lf.w * lf.len * 0.5 * Math.sin(Math.PI * Math.pow(v, lf.sepal ? 0.35 : 0.85));
+    if (!lf.sepal) half *= 1 + 0.07 * Math.sin(v * 70);           // serrated edge
+    const w = u * half;
+    const arch = lf.lift * along - (lf.sepal ? 0.6 : 0.45) * along * along / lf.len;
+    pos[i] = bx + dx * along - dz * w;
+    pos[i + 1] = lf.y + arch + 0.25 * Math.abs(w);                 // folded along the midrib
+    pos[i + 2] = bz + dz * along + dx * w;
+    uv[j] = v; uv[j + 1] = (1 - u) / 2;                             // text runs along the leaf
+  }
+  setRep(geo, lf.sepal ? 0.35 : 0.6, lf.sepal ? 0.12 : 0.28);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, leafMat.clone());
+  m.material.uniforms.uTex.value = stemSkin;
+  flower.add(m);
+  leafMeshes.push({ m, at: lf.at, sepal: lf.sepal });
+}
+
+/* ---------- flying words ---------- */
+const NS = 5000;
+const sGeo = new THREE.InstancedBufferGeometry();
+const quad = new THREE.PlaneGeometry(1, 1);
+sGeo.index = quad.index;
+sGeo.setAttribute("position", quad.attributes.position);
+sGeo.setAttribute("uv", quad.attributes.uv);
+const aStart = new Float32Array(NS * 3), aEnd = new Float32Array(NS * 3), aUV = new Float32Array(NS * 4),
+      aCol = new Float32Array(NS * 3), aT = new Float32Array(NS * 3), arriveAt = new Float32Array(NS);
+{
+  const tmp = new Float32Array(3), c = new THREE.Color();
+  for (let i = 0; i < NS; i++) {
+    if (Math.random() < 0.1) {
+      const y = lerp(STEM_BOT * 0.6, STEM_TOP, Math.random()), a = Math.random() * TAU;
+      tmp[0] = stemX(y) + 0.055 * Math.cos(a); tmp[1] = y; tmp[2] = stemZ(y) + 0.055 * Math.sin(a);
+      c.setHSL(0.42, 0.8, 0.6);
+    } else {
+      const L = (Math.random() * NL) | 0, n = LAYERS[L];
+      petalPoint(L, n, (Math.random() * n) | 0, Math.random() * 2 - 1, Math.sqrt(Math.random()), 0, tmp, 0);
+      c.setHSL((348 + Math.random() * 10) / 360, 0.85, 0.6 + Math.random() * 0.12);
+    }
+    aEnd.set(tmp, i * 3);
+    const side = Math.random() < 0.5 ? -1 : 1;
+    aStart.set([tmp[0] + side * (3 + Math.random() * 7), tmp[1] + (Math.random() - 0.5) * 1.2, tmp[2] + (Math.random() - 0.5) * 3], i * 3);
+    aUV.set(glyph[(Math.random() * glyph.length) | 0].uv, i * 4);
+    aCol.set([c.r, c.g, c.b], i * 3);
+    const delay = Math.pow(Math.random(), 0.8) * 4.6, dur = 1.0 + Math.random() * 0.8;
+    aT.set([delay, dur, 0.025 + Math.random() * 0.035], i * 3);
+    arriveAt[i] = delay + dur;
+  }
+  arriveAt.sort();
+}
+for (const [name, arr, size] of [["aStart", aStart, 3], ["aEnd", aEnd, 3], ["aUV", aUV, 4], ["aCol", aCol, 3], ["aT", aT, 3]])
+  sGeo.setAttribute(name, new THREE.InstancedBufferAttribute(arr, size));
+sGeo.instanceCount = NS;
+const spriteMat = new THREE.ShaderMaterial({
+  uniforms: { uTex: { value: atlasTex }, uTime: { value: 0 } },
+  vertexShader: spriteVert, fragmentShader: spriteFrag, transparent: true, depthWrite: false,
+});
+const sprites = new THREE.Mesh(sGeo, spriteMat); sprites.frustumCulled = false; sprites.renderOrder = 30;
+flower.add(sprites);
+
+/* =====================================================================
+   camera path — includes slow "read the words" close-ups.
+   Close-up spots are taken from the actual surfaces so the camera
+   always lands right on top of real words.
+   ===================================================================== */
+function petalCloseUp(L, k, u, v, dist, side = 1) {
+  const n = LAYERS[L], a = new Float32Array(3), b = new Float32Array(3), c = new Float32Array(3), e = 0.01;
+  petalPoint(L, n, k, u, v, 1, a, 0); petalPoint(L, n, k, u + e, v, 1, b, 0); petalPoint(L, n, k, u, v + e, 1, c, 0);
+  const p = new THREE.Vector3(...a);
+  const du = new THREE.Vector3(...b).sub(p), dv = new THREE.Vector3(...c).sub(p);
+  const nrm = new THREE.Vector3().crossVectors(du, dv).normalize().multiplyScalar(side);
+  return { p, cam: p.clone().addScaledVector(nrm, dist), drift: du.normalize().multiplyScalar(dist * 0.6) };
+}
+const pc1 = petalCloseUp(NL - 3, 1, 0.0, 0.6, 0.42, 1);
+const pc2 = petalCloseUp(NL - 1, 3, -0.1, 0.55, 0.36, 1);
+const lf0 = LEAF_DEFS[2];
+const leafP = new THREE.Vector3(stemX(lf0.y) + Math.cos(lf0.psi) * lf0.len * 0.5, lf0.y + lf0.lift * lf0.len * 0.5 - 0.45 * lf0.len * 0.25 + 0.02, stemZ(lf0.y) + Math.sin(lf0.psi) * lf0.len * 0.5);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+const KEYS = [   // [time, camera position, look-at]
+  [0,    V(0, 0.6, 3.6),  V(0, 0.45, 0)],
+  [4.5,  V(0.3, 0.55, 2.9), V(0, 0.5, 0)],
+  [8.5,  V(0.6, 2.4, 2.4), V(0, 0.35, 0)],                         // looking down into the opening rose
+  [10.5, pc1.cam, pc1.p],                                           // ↓ slow close-up on petal words
+  [13.5, pc1.cam.clone().add(pc1.drift), pc1.p.clone().add(pc1.drift)],
+  [15.5, pc2.cam, pc2.p],                                           // ↓ second petal, slow
+  [18,   pc2.cam.clone().add(pc2.drift), pc2.p.clone().add(pc2.drift)],
+  [20,   V(0.2, -0.5, 0.25), V(0.08, -1.4, 0)],                     // drop onto the stem
+  [22,   V(0.16, -1.25, 0.14), V(0.05, -2.2, 0)],
+  [23.5, leafP.clone().add(V(0.1, 0.5, 0.22)), leafP],             // ↓ slow on a leaf
+  [26,   leafP.clone().add(V(-0.08, 0.45, 0.28)), leafP.clone().add(V(-0.05, 0, 0.03))],
+  [28.5, V(0, 0.5, 3.0), V(0, 0.25, 0)],                            // the open rose
+  [32,   V(0, -0.4, 7.2), V(0, -1.4, 0)],                           // whole flower + quote
+];
+const DURATION = 34;
+const PHASES = [0, 1.5, 5.5, 31];   // bud, stem, bloom, quote
+
+// smooth path through the keys (Catmull-Rom), eased between keys
+const posCurve = new THREE.CatmullRomCurve3(KEYS.map(k => k[1]), false, "centripetal");
+const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map(k => k[2]), false, "centripetal");
+function cameraAt(t, outP, outT) {
+  let k = 0; while (k < KEYS.length - 2 && t > KEYS[k + 1][0]) k++;
+  const f = ease(clamp01((t - KEYS[k][0]) / (KEYS[k + 1][0] - KEYS[k][0])));
+  const s = (k + f) / (KEYS.length - 1);
+  posCurve.getPoint(s, outP); tgtCurve.getPoint(s, outT);
+}
+
+/* =====================================================================
+   loop
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const chips = [...document.querySelectorAll(".chip")];
+let start = performance.now(), freeMode = false;
+const cp = new THREE.Vector3(), ct = new THREE.Vector3();
+
+function enterFree() {
+  freeMode = true;
+  start = performance.now() - DURATION * 1000;
+  cameraAt(DURATION, cp, ct);
+  camera.position.copy(cp); controls.target.copy(ct);
+  controls.enabled = true; controls.autoRotate = true; controls.update();
+}
+$("skip").onclick = enterFree;
+$("replay").onclick = () => { freeMode = false; controls.enabled = false; start = performance.now(); lastOpen = -1; };
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); composer.setSize(w, h); bloomPass.setSize(w, h);
+  camera.aspect = w / h; camera.fov = camera.aspect < 0.8 ? 58 : 45; camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+function arrivedFraction(t) {
+  let lo = 0, hi = NS;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (arriveAt[m] <= t) lo = m + 1; else hi = m; }
+  return lo / NS;
+}
+
+function frame(now) {
+  const t = (now - start) / 1000, tc = Math.min(t, DURATION);
+  if (!freeMode && t >= DURATION) enterFree();
+
+  const open = smooth(5, 9.5, tc);
+  updatePetals(open);
+  const frac = arrivedFraction(tc);
+  petalMat.uniforms.uOpacity.value = clamp01(frac * 1.15);
+  stemMat.uniforms.uGrow.value = clamp01((tc - 0.3) / 2.5);
+  for (const l of leafMeshes) {
+    const startAt = l.sepal ? 5 : 2.5 + l.at * 4;
+    l.m.material.uniforms.uGrow.value = clamp01((tc - startAt) / 1.6);
+  }
+  spriteMat.uniforms.uTime.value = tc;
+  sprites.visible = tc < 7;
+
+  if (freeMode) controls.update();
+  else { cameraAt(tc, cp, ct); camera.position.copy(cp); camera.lookAt(ct); }
+  composer.render();
+
+  $("cSent").textContent = Math.round(frac * TOTAL).toLocaleString("en-US");
+  $("cLang").textContent = Math.min(117, Math.ceil(frac * 117 * 1.25));
+  $("quote").style.opacity = freeMode ? Math.max(0, 1 - (t - DURATION) / 6).toFixed(3) : clamp01((tc - 31) / 2).toFixed(3);
+  $("hint").style.opacity = freeMode ? 1 : 0;
+  $("line").style.width = (100 * tc / DURATION) + "%";
+  $("timer").textContent = "00:" + String(Math.floor(tc)).padStart(2, "0");
+  chips.forEach((c, i) => c.classList.toggle("on", tc >= PHASES[i]));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
